@@ -27,7 +27,7 @@ struct FVRLocomotionFrame
     UPROPERTY(BlueprintReadOnly, Category = "VR Movement") EVRMovementMode MovementMode = EVRMovementMode::Manual;
     UPROPERTY(BlueprintReadOnly, Category = "VR Movement") bool bAdaptiveReady = false;
     UPROPERTY(BlueprintReadOnly, Category = "VR Movement") bool bOutsideCalibratedSquare = false;
-    // Signed clearance to the runtime rectangle, in cm; negative = outside. Valid only for tracked poses in ready adaptive mode.
+    // Signed clearance to the selected physical square, in cm; negative = outside. Valid only for tracked poses in ready adaptive mode.
     UPROPERTY(BlueprintReadOnly, Category = "VR Movement") float HeadBoundaryClearanceCm = 0.0f;
     UPROPERTY(BlueprintReadOnly, Category = "VR Movement") float LeftBoundaryClearanceCm = 0.0f;
     UPROPERTY(BlueprintReadOnly, Category = "VR Movement") float RightBoundaryClearanceCm = 0.0f;
@@ -101,6 +101,10 @@ public:
 
     // Internal handshake: only the calibration component can supply a validated solution.
     bool CanCalibrate() const;
+    bool SetCalibrationEditing(bool bEditing);
+    bool GetCalibrationTracking(FTransform& OutOrigin, FVector& OutHead) const;
+    bool GetCalibrationRay(EVRControllerHand Hand, USceneComponent* Aim, FVector& OutStart, FVector& OutDirection) const;
+    bool IsCalibrationEditing() const { return bCalibrationEditing; }
     bool ActivateAdaptiveCalibration(UVRCalibrationComponent* Source, const FVRCalibrationResult& Result);
 
     UFUNCTION(BlueprintPure, Category = "VR Movement")
@@ -149,8 +153,8 @@ private:
     UPROPERTY(Transient) TObjectPtr<UVRCalibrationComponent> Calibration;
     EVRMovementMode MovementMode = EVRMovementMode::Manual;
     bool bAdaptiveReady = false;
-    float BoundaryPollElapsed = 0.0f;
 
+    bool bCalibrationEditing = false;
     bool bInitialized = false;
     bool bWasLocal = false;
     bool bHaveHeadBaseline = false;

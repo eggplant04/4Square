@@ -54,6 +54,7 @@ bool UVRMovementComponent::InitializeMovement(USceneComponent* TrackingOrigin, U
     if (IsValid(Left.Get())) { RemoveTickPrerequisiteComponent(Left.Get()); }
     if (IsValid(Right.Get())) { RemoveTickPrerequisiteComponent(Right.Get()); }
     if (IsValid(Camera.Get())) { RemoveTickPrerequisiteComponent(Camera.Get()); }
+    bCalibrationEditing = false;
     UseManualMovement();
     ResetTrackingHistoryInternal();
 
@@ -83,7 +84,7 @@ bool UVRMovementComponent::IsLocalPlayerPawn() const
 
 void UVRMovementComponent::SetDragInput(EVRControllerHand Hand, bool bPressed)
 {
-    if (bPressed && (MovementMode != EVRMovementMode::Manual || !bControllerLocomotionEnabled || !IsLocalPlayerPawn())) { return; }
+    if (bPressed && (bCalibrationEditing || MovementMode != EVRMovementMode::Manual || !bControllerLocomotionEnabled || !IsLocalPlayerPawn())) { return; }
     if (Hand == EVRControllerHand::Left) { bLeftDragPressed = bPressed; }
     else if (Hand == EVRControllerHand::Right) { bRightDragPressed = bPressed; }
 }
@@ -161,7 +162,7 @@ bool UVRMovementComponent::GetActiveDragHand(EVRControllerHand& OutHand) const
 
 bool UVRMovementComponent::IsHandBallCollisionAllowed(EVRControllerHand Hand) const
 {
-    if (!bInitialized || !IsLocalPlayerPawn() || !Frame.bHeadTracked ||
+    if (bCalibrationEditing || !bInitialized || !IsLocalPlayerPawn() || !Frame.bHeadTracked ||
         (MovementMode == EVRMovementMode::AdaptiveRoomScale && !bAdaptiveReady)) {
         return false;
     }
@@ -267,6 +268,10 @@ void UVRMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
     if (!bInitialized || !IsLocalPlayerPawn())
     {
+        if (bCalibrationEditing)
+        {
+            if (UVRCalibrationComponent* Editor = GetOwner()->FindComponentByClass<UVRCalibrationComponent>()) { Editor->CancelCustomCalibration(); }
+        }
         if (bWasLocal)
         {
             if (bAdaptiveReady) { UE_LOG(LogTemp, Warning, TEXT("VRCalibration: Pawn no longer locally controlled or initialized")); }
@@ -313,6 +318,12 @@ void UVRMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
         FMath::Square(FMath::Max(10.0f, HeadDiscontinuityDistance));
     if (bHeadJump)
     {
+        if (bCalibrationEditing)
+        {
+            if (UVRCalibrationComponent* Editor = GetOwner()->FindComponentByClass<UVRCalibrationComponent>()) { Editor->NotifyTrackingSpaceChanged(); }
+            PublishFrame();
+            return;
+        }
         if (bAdaptiveReady) { UE_LOG(LogTemp, Warning, TEXT("VRCalibration: Head position discontinuity. Previous=%s Current=%s"), *PreviousHead.ToString(), *Head.ToString()); }
         ResetTrackingHistory();
     }
@@ -335,14 +346,20 @@ void UVRMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     Frame.RawRightPosition = RawRight;
 
     const FVRManualMovementSettings Settings = UVRMovementSettings::GetMovementSettings();
+    if (bCalibrationEditing)
+    {
+        // Leave the tracking origin fixed: all editing is true room-scale, 1:1.
+        bool bUnusedSnap = false;
+        Rotation->ConsumeYawDelta(DeltaTime, Settings, false, bUnusedSnap);
+        PublishFrame();
+        return;
+    }
     if (MovementMode == EVRMovementMode::AdaptiveRoomScale)
     {
         bool bUnusedSnap = false;
         Rotation->ConsumeYawDelta(DeltaTime, Settings, false, bUnusedSnap);
         FTransform Target;
-        BoundaryPollElapsed += FMath::Max(0.0f, DeltaTime);
-        const bool bPollBounds = BoundaryPollElapsed >= 0.5f;
-        if (bPollBounds) { BoundaryPollElapsed = 0.0f; }
+        const bool bPollBounds = false; // Custom square: no runtime rectangle polling.
         if (bAdaptiveReady)
         {
             if (!IsValid(Calibration.Get()))
@@ -492,7 +509,6 @@ bool UVRMovementComponent::ActivateAdaptiveCalibration(UVRCalibrationComponent* 
     Calibration = Source;
     MovementMode = EVRMovementMode::AdaptiveRoomScale;
     bAdaptiveReady = true;
-    BoundaryPollElapsed = 0.0f;
     Rotation->SetAdaptiveLock(true);
     Frame.MovementMode = MovementMode;
     Frame.bAdaptiveReady = true;
@@ -521,11 +537,49 @@ void UVRMovementComponent::UseManualMovement()
     MovementMode = EVRMovementMode::Manual;
     bAdaptiveReady = false;
     Calibration = nullptr;
-    BoundaryPollElapsed = 0.0f;
     Frame.MovementMode = MovementMode;
     Frame.bAdaptiveReady = false;
     Frame.bOutsideCalibratedSquare = false;
     Frame.HeadBoundaryClearanceCm = Frame.LeftBoundaryClearanceCm = Frame.RightBoundaryClearanceCm = 0.0f;
     Frame.EffectiveHorizontalGain = 1.0f;
     if (IsValid(Rotation.Get())) { Rotation->SetAdaptiveLock(false); }
+}
+
+
+bool UVRMovementComponent::SetCalibrationEditing(bool bEditing)
+{
+    if (bEditing && !CanCalibrate()) { return false; }
+    if (bCalibrationEditing == bEditing) { return true; }
+    if (bEditing) { UseManualMovement(); }
+    bCalibrationEditing = bEditing;
+    ResetTrackingHistoryInternal();
+    if (IsValid(Rotation.Get()))
+    {
+        Rotation->SetAdaptiveLock(bEditing || MovementMode == EVRMovementMode::AdaptiveRoomScale);
+    }
+    return true;
+}
+
+bool UVRMovementComponent::GetCalibrationTracking(FTransform& OutOrigin, FVector& OutHead) const
+{
+    if (!CanCalibrate()) { return false; }
+    OutOrigin = Origin->GetComponentTransform();
+    return ReadHeadPosition(OutOrigin, OutHead);
+}
+
+bool UVRMovementComponent::GetCalibrationRay(EVRControllerHand Hand, USceneComponent* Aim,
+    FVector& OutStart, FVector& OutDirection) const
+{
+    if (!CanCalibrate() || !bCalibrationEditing) { return false; }
+    const bool bLeft = Hand == EVRControllerHand::Left;
+    if (!(bLeft ? bExternalLeftAvailable : bExternalRightAvailable)) { return false; }
+    USceneComponent* Controller = bLeft ? Left.Get() : Right.Get();
+    const FTransform T = Origin->GetComponentTransform();
+    FVector Raw;
+    if (!ReadHandPosition(Controller, T, Raw)) { return false; }
+    if (!IsValid(Aim)) { Aim = Controller; }
+    if (Aim != Controller && !Aim->IsAttachedTo(Origin.Get())) { return false; }
+    OutStart = T.InverseTransformPosition(Aim->GetComponentLocation());
+    OutDirection = T.InverseTransformVectorNoScale(Aim->GetForwardVector()).GetSafeNormal();
+    return !OutStart.ContainsNaN() && !OutDirection.ContainsNaN() && !OutDirection.IsNearlyZero();
 }
