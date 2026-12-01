@@ -42,6 +42,10 @@
 				"Android",
 				"VisionOS"
 			]
+		},
+		{
+			"Name": "OnlineSubsystemEOS",
+			"Enabled": true
 		}
 	],
 	"TargetPlatforms": [

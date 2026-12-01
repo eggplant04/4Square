@@ -18,8 +18,11 @@ public class FourSquare : ModuleRules
 		    "UMG",
 		    "Slate",
 		    "SlateCore",
-		    "EnhancedInput"
-		});
+		    "EnhancedInput",
+            "OnlineSubsystem",
+			"OnlineSubsystemUtils",
+			"OnlineSubsystemEOS"
+        });
 
 		PrivateDependencyModuleNames.AddRange(new string[] {  });
 
