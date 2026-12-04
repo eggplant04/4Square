@@ -343,6 +343,23 @@ void UHandballSimulationComponent::TickComponent(
     for (FTrackedHand& Hand : TrackedHands)
     {
         CaptureHandPose(Hand, FrameTime);
+
+        if (bDebugHands && Hand.Hand.IsValid())
+        {
+            DrawDebugBox(
+                GetWorld(),
+                Hand.Hand->GetComponentLocation(),
+                Hand.Hand->GetScaledBoxExtent(),
+                Hand.Hand->GetComponentQuat(),
+                Hand.bMotionValid
+                ? FColor::Green
+                : FColor::Red,
+                false,
+                0.0f,
+                0,
+                1.0f
+            );
+        }
     }
 
     if (HoldingHand.IsValid())

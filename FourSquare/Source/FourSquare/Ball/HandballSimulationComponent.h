@@ -131,6 +131,10 @@ protected:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Handball|Debug")
     bool bDebugRadius = false;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite,
+        Category = "Handball|Debug")
+    bool bDebugHands = false;
+
 private:
     struct FTrackedHand
     {

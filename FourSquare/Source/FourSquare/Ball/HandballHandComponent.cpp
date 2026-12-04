@@ -1,6 +1,8 @@
 
 #include "HandballHandComponent.h"
 #include "Handball.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "MotionControllerComponent.h"
 #include "HandballSimulationComponent.h"
 
@@ -57,7 +59,27 @@ void UHandballHandComponent::ReleaseBall()
 
 bool UHandballHandComponent::HasValidTracking() const
 {
-    // Search the attachment hierarchy for our VR controller.
+    const APawn* Pawn = Cast<APawn>(GetOwner());
+
+    if (!IsValid(Pawn))
+    {
+        return false;
+    }
+
+    const APlayerController* PC =
+        Cast<APlayerController>(Pawn->GetController());
+
+    // Server-side representation of a remote player.
+    // Use their networked hand transforms instead of
+    // checking the server's local XR tracking.
+    if (Pawn->HasAuthority() &&
+        IsValid(PC) &&
+        !PC->IsLocalController())
+    {
+        return true;
+    }
+
+    // Locally controlled VR player.
     for (const USceneComponent* Parent = GetAttachParent();
         Parent;
         Parent = Parent->GetAttachParent())
